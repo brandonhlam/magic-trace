@@ -57,37 +57,6 @@ let extra_events = function
     extra_events
 ;;
 
-let select_collection_mode ~extra_events ~use_sampling =
-  match use_sampling with
-  | true -> Stacktrace_sampling { extra_events }
-  | false ->
-    (match Core_unix.access "/sys/bus/event_source/devices/intel_pt" [ `Exists ] with
-     | Ok () -> Intel_processor_trace { extra_events }
-     | Error _ ->
-       Core.eprintf
-         "Intel PT support not found. magic-trace will continue and use sampling instead.\n";
-       Stacktrace_sampling { extra_events })
-;;
-
 let param =
-  let%map_open.Command extra_events =
-    flag
-      "-events"
-      (optional_with_default
-         []
-         (Command.Arg_type.comma_separated ~unique_values:true Event.arg_type))
-      ~doc:
-        "EVENTS Select additional events which can be sampled as a comma separated list. \
-         Valid options are [cache-misses] or [branch-misses]. For more info: \
-         https://magic-trace.org/w/e"
-    |> Util.experimental_flag ~default:[]
-  and use_sampling =
-    flag
-      "-sampling"
-      no_arg
-      ~doc:
-        "Use stacktrace sampling instead of Intel PT. If Intel PT is not available, \
-         magic-trace will default to this. For more info: https://magic-trace.org/w/b"
-  in
-  select_collection_mode ~extra_events ~use_sampling
+  Command.Param.return (Intel_processor_trace { extra_events = [] })
 ;;

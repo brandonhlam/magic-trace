@@ -160,71 +160,20 @@ let write_counter
 
 let map_time t time = Mapped_time.create time ~base_time:t.base_time
 
-let write_hits (T t) hits =
-  if not (List.is_empty hits)
-  then (
-    let pid = allocate_pid t ~name:"Snapshot symbol hits" in
-    let thread = allocate_thread t ~pid ~name:"hits" in
-    List.iter hits ~f:(fun (sym, (hit : Breakpoint.Hit.t)) ->
-      let is_default_symbol = String.( = ) sym Magic_trace.Private.stop_symbol in
-      let name = [%string "hit %{sym}"] in
-      let time = map_time t hit.timestamp in
-      let args =
-        Tracing.Trace.Arg.
-          [ "timestamp", Int (Time_ns.Span.to_int_ns hit.timestamp)
-          ; "tid", Int (Pid.to_int hit.tid)
-          ; "ip", Pointer hit.ip
-          ]
-      in
-      (* Args that are computed from captured registers are only meaningful on our
-         special stop symbol, we still capture them regardless, but on other symbols
-         they'll just have confusing broken values. *)
-      let args =
-        if is_default_symbol
-        then
-          Tracing.Trace.Arg.
-            [ "timestamp_passed", Int (Time_ns.Span.to_int_ns hit.passed_timestamp)
-            ; "arg", Int hit.passed_val
-            ]
-          @ args
-        else args
-      in
-      (* For the special symbol, if present the passed timestamp comes from
-         Magic_trace.mark_start and marks the start of a region of interest.
-
-         We check it for validity since it's possible someone uses an older version of
-         [Magic_trace.take_snapshot] and that should at least produce a valid trace. *)
-      let valid_timestamp =
-        Time_ns.Span.(
-          hit.passed_timestamp > t.base_time && hit.passed_timestamp < hit.timestamp)
-      in
-      let start =
-        if is_default_symbol && valid_timestamp
-        then map_time t hit.passed_timestamp
-        else time
-      in
-      write_duration_complete t ~thread ~args ~name ~time:start ~time_end:time))
-;;
-
 let create_expert
   ~trace_scope
   ~debug_info
   ~ocaml_exception_info
   ~earliest_time
-  ~hits
   ~annotate_inferred_start_times
   trace
   =
-  let base_time =
-    List.fold hits ~init:earliest_time ~f:(fun acc (_, (hit : Breakpoint.Hit.t)) ->
-      Time_ns.Span.min acc hit.timestamp)
-  in
   let t =
     T
       { debug_info = Option.value debug_info ~default:(Int.Table.create ())
       ; ocaml_exception_info
       ; thread_info = Hashtbl.create (module Event.Thread)
-      ; base_time
+      ; base_time = earliest_time
       ; trace_scope
       ; trace
       ; annotate_inferred_start_times
@@ -232,7 +181,6 @@ let create_expert
       ; transaction_events = Deque.create ()
       }
   in
-  write_hits t hits;
   t
 ;;
 
@@ -241,7 +189,6 @@ let create
   ~debug_info
   ~ocaml_exception_info
   ~earliest_time
-  ~hits
   ~annotate_inferred_start_times
   trace
   =
@@ -250,7 +197,6 @@ let create
     ~debug_info
     ~ocaml_exception_info
     ~earliest_time
-    ~hits
     ~annotate_inferred_start_times
     (Real_trace.create trace)
 ;;
@@ -313,19 +259,7 @@ let create_thread t event =
     then [%string "[pid=%{pid}]"]
     else [%string "[pid=%{pid}] [tid=%{tid}]"]
   in
-  let name =
-    match thread.pid with
-    | None -> default_name
-    | Some pid ->
-      (match Process_info.cmdline_of_pid pid with
-       | None -> default_name
-       | Some cmdline ->
-         let concat_cmdline = String.concat ~sep:" " cmdline in
-         let name = [%string "%{concat_cmdline} %{default_name}"] in
-         if String.length name > Tracing_zero.Writer.max_interned_string_length
-         then default_name
-         else name)
-  in
+  let name = default_name in
   let track_group_id = allocate_pid t ~name in
   let thread = allocate_thread t ~pid:track_group_id ~name:"main" in
   { Thread_info.thread

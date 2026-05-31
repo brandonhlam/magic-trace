@@ -16,10 +16,8 @@ module For_testing : sig
     -> writer:Tracing_zero.Writer.t option
     -> trace_scope:Trace_scope.t
     -> debug_info:Elf.Addr_table.t option
-    -> hits:(string * Breakpoint.Hit.t) list
     -> events:Event.With_write_info.t Pipe.Reader.t list
     -> close_result:'a Deferred.t
-    -> collection_mode:Collection_mode.t
     -> unit
     -> 'a Deferred.t
 end

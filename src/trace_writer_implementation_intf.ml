@@ -15,7 +15,6 @@ module type S = sig
     -> debug_info:Elf.Addr_table.t option
     -> ocaml_exception_info:Ocaml_exception_info.t option
     -> earliest_time:Time_ns.Span.t
-    -> hits:(string * Breakpoint.Hit.t) list
     -> annotate_inferred_start_times:bool
     -> Tracing.Trace.t
     -> t
@@ -47,7 +46,6 @@ module type S = sig
     -> debug_info:Elf.Addr_table.t option
     -> ocaml_exception_info:Ocaml_exception_info.t option
     -> earliest_time:Time_ns.Span.t
-    -> hits:(string * Breakpoint.Hit.t) list
     -> annotate_inferred_start_times:bool
     -> (module Trace with type thread = _)
     -> t

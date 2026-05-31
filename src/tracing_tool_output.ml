@@ -199,7 +199,10 @@ let write_and_maybe_serve
        magic-trace twice with the same [-output], such that the filename changes under
        [-serve] -- without this hack, the earlier magic-trace serving instance would start
        serving the new trace, which is unlikely to be what the user expected. *)
-    let indirect_store_path = [%string "/proc/self/fd/%{fd#Core_unix.File_descr}"] in
+    let fd_dir =
+      if Sys_unix.file_exists_exn "/proc/self/fd" then "/proc/self/fd" else "/dev/fd"
+    in
+    let indirect_store_path = [%string "%{fd_dir}/%{fd#Core_unix.File_descr}"] in
     let writer =
       let file_format : Tracing_zero.Writer.File_format.t =
         if Filename.check_suffix filename ".gz"

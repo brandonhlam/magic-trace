@@ -174,10 +174,8 @@ let dump_using_file ?range_symbols events =
       ~trace_scope:Userspace
       ~events_writer:None
       ~writer:(Some writer)
-      ~hits:[]
       ~events:[ events ]
       ~close_result
-      ~collection_mode:(Intel_processor_trace { extra_events = [] })
       ()
   in
   ok_exn or_error;

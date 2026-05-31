@@ -301,54 +301,44 @@ let all_file_selections t symbol =
   !locations
 ;;
 
-let selection_stop_info t pid selection =
-  let filename = Filename_unix.realpath t.filename in
-  let compute_addr addr =
-    if t.statically_mappable
-    then addr
-    else (
-      (* Find the lowest p_vaddr from the program headers and use this as the base address *)
-      let base_address =
-        match
-          List.fold_left
-            ~f:(fun acc ph ->
-              if ph.p_type = 1
-              then (
-                match acc with
-                | None -> Some ph.p_vaddr
-                | Some min_vaddr -> Some (Int64.min min_vaddr ph.p_vaddr))
-              else acc)
-            ~init:None
-            (Array.to_list t.programs)
-        with
-        | Some vaddr -> vaddr
-        | None -> failwith "No program headers of type LOAD found"
-      in
-      (* Find the first address that the binary is actually mapped into *)
-      Owee_linux_maps.scan_pid (Pid.to_int pid)
-      |> List.filter_map ~f:(fun { address_start; pathname; _ } ->
-        let open Int64 in
-        if String.(pathname = filename)
-        then Some (address_start - base_address + addr)
-        else None)
-      |> List.hd_exn)
+
+(** Extract executable code sections from the ELF, for use as image sections in a
+    raw PT decoder.  Returns a list of (filename, file_offset, size, vaddr) tuples.
+    Tries PT_LOAD program headers first (which give exact load mappings), then falls
+    back to section headers filtered to executable sections. *)
+let pt_code_sections t =
+  (* Try program headers (PT_LOAD, execute flag PF_X = 1) first *)
+  let from_programs =
+    Array.to_list t.programs
+    |> List.filter_map ~f:(fun ph ->
+      (* p_type = 1 (PT_LOAD); p_flags bit 0 = PF_X (execute); p_flags is u32 = int *)
+      if ph.p_type = 1
+         && ph.p_flags land 1 <> 0
+         && Int64.(ph.p_filesz > 0L)
+      then
+        Some
+          ( t.filename
+          , Int64.to_int_exn ph.p_offset
+          , Int64.to_int_exn ph.p_filesz
+          , Int64.to_int_exn ph.p_vaddr )
+      else None)
   in
-  let compute_filter ~name ~addr ~size =
-    let offset = Int64.( - ) addr (Int64.of_int t.base_offset) in
-    let filter = [%string {|stop %{offset#Int64}/%{size#Int64}@%{filename}|}] in
-    { Stop_info.name; addr; filter }
-  in
-  match selection with
-  | Selection.Symbol symbol ->
-    let name = Owee_elf.Symbol_table.Symbol.name symbol t.string in
-    let name = Option.value_exn ~message:"stop_info symbols must have a name" name in
-    let addr = Owee_elf.Symbol_table.Symbol.value symbol in
-    let addr = compute_addr addr in
-    let size = Owee_elf.Symbol_table.Symbol.size_in_bytes symbol in
-    compute_filter ~name ~addr ~size
-  | Address { address; name } ->
-    let addr = compute_addr (Int64.of_int address) in
-    compute_filter ~name ~addr ~size:1L
+  if not (List.is_empty from_programs)
+  then from_programs
+  else
+    (* Fall back to sections: SHF_EXECINSTR = 4, SHT_NOBITS = 8 *)
+    Array.to_list t.sections
+    |> List.filter_map ~f:(fun (sec : Owee_elf.section) ->
+      if Int64.(sec.sh_flags land 4L <> 0L)
+         && Int64.(sec.sh_size > 0L)
+         && Int64.(sec.sh_addr > 0L)
+      then
+        Some
+          ( t.filename
+          , Int64.to_int_exn sec.sh_offset
+          , Int64.to_int_exn sec.sh_size
+          , Int64.to_int_exn sec.sh_addr )
+      else None)
 ;;
 
 let addr_table t =
@@ -409,3 +399,20 @@ module Symbol_resolver = struct
     return { name; start_addr; end_addr = start_addr + size }
   ;;
 end
+
+(** Resolve a virtual address directly against this ELF's symbol table.
+    For use with raw PT decoding where the ELF virtual addresses match the
+    actual runtime addresses (e.g. a statically-linked kernel). *)
+let resolve_address t addr =
+  let open Option.Let_syntax in
+  let%bind symb =
+    Owee_elf.Symbol_table.symbols_enclosing_address
+      t.symbol
+      ~address:(Int64.of_int addr)
+    |> List.last
+  in
+  let%bind name = Owee_elf.Symbol_table.Symbol.name symb t.string in
+  let start_addr = Int64.to_int_exn (Owee_elf.Symbol_table.Symbol.value symb) in
+  let size       = Int64.to_int_exn (Owee_elf.Symbol_table.Symbol.size_in_bytes symb) in
+  return (name, start_addr, start_addr + size)
+;;

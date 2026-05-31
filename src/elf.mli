@@ -5,13 +5,15 @@ type t
 
 val create : Filename.t -> t option
 
-(** Returns name, address and filter string for using a symbol as a snapshot point.
+(** Extract executable code sections suitable for loading into a raw PT image.
+    Returns a list of (filename, file_offset, byte_size, virtual_address) tuples.
+    Tries PT_LOAD program headers first, then falls back to section headers. *)
+val pt_code_sections : t -> (string * int * int * int) list
 
-    The address is suitable for placing a breakpoint, and the filter string causes tracing
-    to stop when executing code from that symbol. The filter string syntax is in ftrace
-    format and is accepted both by the perf command line tool and the
-    [PERF_EVENT_IOC_SET_FILTER] ioctl for the [perf_event_open] syscall. *)
-val selection_stop_info : t -> Pid.t -> Selection.t -> Stop_info.t
+(** Resolve a virtual address to (symbol_name, symbol_start, symbol_end).
+    For use when ELF virtual addresses match the actual runtime addresses
+    (e.g. a statically-linked kernel). Returns [None] if no enclosing symbol found. *)
+val resolve_address : t -> int -> (string * int * int) option
 
 val addr_table : t -> Addr_table.t
 val ocaml_exception_info : t -> Ocaml_exception_info.t option
