@@ -125,17 +125,19 @@ let get_events_and_close_result ~decode_events ~range_symbols =
 ;;
 
 (* Convert a raw decoded PT event into a magic-trace Event.t, using the provided
-   ELF symbol resolvers to look up symbol names for addresses. *)
+   ELF symbol resolvers to look up symbol names for addresses.
+   Each resolver is paired with its load offset: runtime_addr = elf_addr + load_offset. *)
 let make_location ~resolvers ip =
   let ip64 = Int64.of_int ip in
   let symbol, symbol_offset =
     match
-      List.find_map resolvers ~f:(fun elf -> Elf.resolve_address elf ip)
+      List.find_map resolvers ~f:(fun (elf, load_offset) ->
+        match Elf.resolve_address elf (ip - load_offset) with
+        | None -> None
+        | Some (name, elf_start, _elf_end) -> Some (name, elf_start + load_offset))
     with
-    | Some (name, start, _end) ->
-      Symbol.From_perf name, ip - start
-    | None ->
-      Symbol.Unknown, 0
+    | Some (name, runtime_start) -> Symbol.From_perf name, ip - runtime_start
+    | None -> Symbol.Unknown, 0
   in
   { Event.Location.instruction_pointer = ip64
   ; symbol
@@ -159,9 +161,13 @@ let tsc_to_span ~nom_freq tsc =
 let decode_raw_pt_to_events ~pt_filename ~elfs ~nom_freq ~pid ~tid =
   let open Deferred.Or_error.Let_syntax in
   let sections =
-    List.concat_map elfs ~f:(fun elf ->
+    List.concat_map elfs ~f:(fun (elf, load_offset) ->
       List.map (Elf.pt_code_sections elf) ~f:(fun (filename, offset, size, vaddr) ->
-        { Raw_pt_decoder.Code_section.filename; file_offset = offset; size; vaddr }))
+        { Raw_pt_decoder.Code_section.filename
+        ; file_offset = offset
+        ; size
+        ; vaddr = vaddr + load_offset
+        }))
   in
   let%bind decoder =
     Deferred.return (Raw_pt_decoder.create ~pt_filename ~sections ~nom_freq)
@@ -229,6 +235,29 @@ let debug_print_perf_commands =
   |> debug_flag
 ;;
 
+(* Parse "path[@hex_offset]".  The offset (optional) is the load-address delta:
+   runtime_addr = elf_addr + offset.  Useful when a binary was linked at one base
+   address but loaded at another (KASLR, custom loader, etc.).
+   Examples:  vmlinux  |  vmlinux@0xfffffe0000000000  |  module.ko@0x1234000 *)
+let executable_arg_type =
+  Command.Arg_type.create (fun s ->
+    let path, offset_str =
+      match String.rsplit2 s ~on:'@' with
+      | None -> s, None
+      | Some (p, o) -> p, Some o
+    in
+    if not (Sys_unix.file_exists_exn path)
+    then failwithf "Executable not found: %s" path ();
+    let load_offset =
+      match offset_str with
+      | None -> 0
+      | Some o ->
+        (try Int.of_string o
+         with _ -> failwithf "Invalid load offset %S in -executable argument %S" o s ())
+    in
+    path, load_offset)
+;;
+
 let decode_command =
   Command.async_or_error
     ~summary:"Decode a raw Intel Processor Trace binary into Fuchsia Trace Format"
@@ -240,10 +269,12 @@ let decode_command =
      and executables =
        flag
          "-executable"
-         (listed Filename_unix.arg_type)
+         (listed executable_arg_type)
          ~doc:
-           "FILE ELF file to extract symbols and code sections from. May be specified \
-            multiple times (e.g. kernel + modules)."
+           "FILE[@OFFSET] ELF file for symbols and code sections. OFFSET (hex, e.g. \
+            0xffff000000000000) is added to all ELF virtual addresses to obtain \
+            runtime addresses; omit or pass 0 when ELF addresses already match \
+            runtime addresses. May be specified multiple times."
      and nom_freq =
        flag
          "-tsc-nom-freq"
@@ -275,19 +306,19 @@ let decode_command =
            "At least one -executable must be provided for symbol resolution."
        else (
          let elfs =
-           List.filter_map executables ~f:(fun path ->
+           List.filter_map executables ~f:(fun (path, load_offset) ->
              match Elf.create path with
              | None ->
                Core.eprintf "Warning: could not parse ELF file %s\n%!" path;
                None
-             | Some elf -> Some elf)
+             | Some elf -> Some (elf, load_offset))
          in
          let pid = Pid.of_int pid in
          let tid = Pid.of_int tid in
          let debug_info =
            match List.hd elfs with
            | None -> None
-           | Some elf ->
+           | Some (elf, _) ->
              (match Option.try_with (fun () -> Elf.addr_table elf) with
               | None -> None
               | Some _ as x -> x)
@@ -296,7 +327,7 @@ let decode_command =
            match Env_vars.no_ocaml_exception_debug_info with
            | true -> None
            | false ->
-             List.find_map elfs ~f:Elf.ocaml_exception_info
+             List.find_map elfs ~f:(fun (elf, _) -> Elf.ocaml_exception_info elf)
          in
          let range_symbols =
            match trace_filter with
