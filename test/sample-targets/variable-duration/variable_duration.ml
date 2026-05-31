@@ -8,7 +8,15 @@ let min_dur = Magic_trace.Min_duration.of_ns 700_000
 
 let[@inline never] variable_delay n =
   Magic_trace.mark_start ();
-  let trailing_ones = Ocaml_intrinsics.Int.count_trailing_zeros (lnot n) in
+  let trailing_ones =
+    let x = ref (lnot n)
+    and c = ref 0 in
+    while !x land 1 = 0 do
+      x := !x lsr 1;
+      incr c
+    done;
+    !c
+  in
   let delays = trailing_ones + 1 in
   for _ = 1 to delays do
     do_delay ()

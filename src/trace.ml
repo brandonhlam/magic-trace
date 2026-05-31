@@ -139,22 +139,14 @@ let make_location ~resolvers ip =
     | Some (name, runtime_start) -> Symbol.From_perf name, ip - runtime_start
     | None -> Symbol.Unknown, 0
   in
-  { Event.Location.instruction_pointer = ip64
-  ; symbol
-  ; symbol_offset
-  ; dso = Null
-  }
+  { Event.Location.instruction_pointer = ip64; symbol; symbol_offset; dso = Null }
 ;;
 
 (** Convert raw TSC ticks to nanoseconds.
     If [nom_freq] > 0: ns = tsc * 10 / nom_freq  (nom_freq is in units of 100 MHz).
     If [nom_freq] = 0: treat tsc as nanoseconds directly. *)
 let tsc_to_span ~nom_freq tsc =
-  let ns =
-    if nom_freq > 0
-    then tsc * 10 / nom_freq
-    else tsc
-  in
+  let ns = if nom_freq > 0 then tsc * 10 / nom_freq else tsc in
   Time_ns.Span.of_int_ns ns
 ;;
 
@@ -180,7 +172,7 @@ let decode_raw_pt_to_events ~pt_filename ~elfs ~nom_freq ~pid ~tid =
         match Raw_pt_decoder.next decoder with
         | None ->
           Raw_pt_decoder.destroy decoder;
-          return (`Finished ())
+          Deferred.return (`Finished ())
         | Some ({ Raw_pt_decoder.Decoded_event.kind; src_ip; dst_ip; tsc } as _ev) ->
           let tsc = if tsc <> 0 then tsc else !last_tsc in
           last_tsc := tsc;
@@ -200,28 +192,22 @@ let decode_raw_pt_to_events ~pt_filename ~elfs ~nom_freq ~pid ~tid =
            | EK.Call | EK.Return | EK.Jump | EK.Syscall | EK.Sysret ->
              let event_kind =
                match kind with
-               | EK.Call    -> Event.Kind.Call
-               | EK.Return  -> Event.Kind.Return
-               | EK.Jump    -> Event.Kind.Jump
+               | EK.Call -> Event.Kind.Call
+               | EK.Return -> Event.Kind.Return
+               | EK.Jump -> Event.Kind.Jump
                | EK.Syscall -> Event.Kind.Syscall
-               | EK.Sysret  -> Event.Kind.Sysret
+               | EK.Sysret -> Event.Kind.Sysret
                | _ -> assert false
              in
              let src = make_location ~resolvers:elfs src_ip in
              let dst = make_location ~resolvers:elfs dst_ip in
              let data =
                Event.Ok.Data.Trace
-                 { kind = Some event_kind
-                 ; src
-                 ; dst
-                 ; trace_state_change = None
-                 }
+                 { kind = Some event_kind; src; dst; trace_state_change = None }
              in
-             let ok : Event.Ok.t =
-               { thread; time; data; in_transaction = false }
-             in
+             let ok : Event.Ok.t = { thread; time; data; in_transaction = false } in
              Pipe.write_without_pushback writer (Result.Ok ok));
-          return (`Repeat ())))
+          Deferred.return (`Repeat ())))
   in
   let close_result = Deferred.Or_error.return () in
   return { Decode_result.events = [ events ]; close_result }
@@ -252,8 +238,8 @@ let executable_arg_type =
       match offset_str with
       | None -> 0
       | Some o ->
-        (try Int.of_string o
-         with _ -> failwithf "Invalid load offset %S in -executable argument %S" o s ())
+        (try Int.of_string o with
+         | _ -> failwithf "Invalid load offset %S in -executable argument %S" o s ())
     in
     path, load_offset)
 ;;
@@ -272,16 +258,16 @@ let decode_command =
          (listed executable_arg_type)
          ~doc:
            "FILE[@OFFSET] ELF file for symbols and code sections. OFFSET (hex, e.g. \
-            0xffff000000000000) is added to all ELF virtual addresses to obtain \
-            runtime addresses; omit or pass 0 when ELF addresses already match \
-            runtime addresses. May be specified multiple times."
+            0xffff000000000000) is added to all ELF virtual addresses to obtain runtime \
+            addresses; omit or pass 0 when ELF addresses already match runtime \
+            addresses. May be specified multiple times."
      and nom_freq =
        flag
          "-tsc-nom-freq"
          (optional_with_default 0 int)
          ~doc:
-           "N CPU nominal frequency as max-non-turbo ratio (TSC freq / 100 MHz). Used \
-            to convert TSC ticks to nanoseconds. Pass 0 to treat TSC as nanoseconds \
+           "N CPU nominal frequency as max-non-turbo ratio (TSC freq / 100 MHz). Used to \
+            convert TSC ticks to nanoseconds. Pass 0 to treat TSC as nanoseconds \
             directly. (default: 0)"
      and pid =
        flag
@@ -296,8 +282,7 @@ let decode_command =
      and trace_scope = Trace_scope.param
      and output_config = Tracing_tool_output.param
      and trace_filter = Trace_filter.param
-     and _debug_print_perf_commands = debug_print_perf_commands
-     in
+     and _debug_print_perf_commands = debug_print_perf_commands in
      fun () ->
        let open Deferred.Or_error.Let_syntax in
        if List.is_empty executables
@@ -326,14 +311,28 @@ let decode_command =
          let ocaml_exception_info =
            match Env_vars.no_ocaml_exception_debug_info with
            | true -> None
-           | false ->
-             List.find_map elfs ~f:(fun (elf, _) -> Elf.ocaml_exception_info elf)
+           | false -> List.find_map elfs ~f:(fun (elf, _) -> Elf.ocaml_exception_info elf)
          in
-         let range_symbols =
+         let%bind range_symbols =
            match trace_filter with
-           | None -> None
-           | Some { Trace_filter.start_symbol; stop_symbol } ->
-             Some { Trace_filter.start_symbol; stop_symbol }
+           | None -> Deferred.Or_error.return None
+           | Some { Trace_filter.Unevaluated.start_symbol; stop_symbol } ->
+             let elf = Option.map (List.hd elfs) ~f:fst in
+             let%bind start_symbol =
+               Symbol_selection.evaluate
+                 ~supports_fzf:(lazy false)
+                 ~elf
+                 ~header:"start"
+                 start_symbol
+             in
+             let%bind stop_symbol =
+               Symbol_selection.evaluate
+                 ~supports_fzf:(lazy false)
+                 ~elf
+                 ~header:"stop"
+                 stop_symbol
+             in
+             Deferred.Or_error.return (Some { Trace_filter.start_symbol; stop_symbol })
          in
          let decode_events () =
            decode_raw_pt_to_events ~pt_filename ~elfs ~nom_freq ~pid ~tid

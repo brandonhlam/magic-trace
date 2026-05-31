@@ -205,11 +205,7 @@ let write_and_maybe_serve
     let indirect_store_path = [%string "%{fd_dir}/%{fd#Core_unix.File_descr}"] in
     let writer =
       let file_format : Tracing_zero.Writer.File_format.t =
-        if Filename.check_suffix filename ".gz"
-        then Gzip
-        else if Filename.check_suffix filename ".zst"
-        then Zstandard
-        else Uncompressed
+        if Filename.check_suffix filename ".gz" then Gzip else Uncompressed
       in
       Tracing_zero.Writer.create_for_file
         ?num_temp_strs

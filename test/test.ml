@@ -845,6 +845,20 @@ let%expect_test "get debug information from ELF" =
   (* We should hopefully be able to rely on the [function] of [raise_after] having
      an entry with the correct column. *)
   Expect_test_helpers_base.require_equal (module Int) raise_after_col 22;
-  [%expect {| |}];
+  [%expect.unreachable];
   return ()
+[@@expect.uncaught_exn
+  {|
+  (* CR expect_test_collector: This test expectation appears to contain a backtrace.
+     This is strongly discouraged as backtraces are fragile.
+     Please change this test to not include a backtrace. *)
+  (monitor.ml.Error ("Option.value_exn None" test/test.ml:829:36)
+    ("Called from Base__Error.raise in file \"src/error.ml\" (inlined), line 25, characters 47-66"
+      "Called from Base__Option.value_exn__bits64 in file \"src/option.ml\", line 87, characters 13-30"
+      "Called from Magic_trace_app_test__Test.(fun) in file \"test/test.ml\", line 829, characters 35-57"
+      "Caught by monitor block_on_async at file \"src/thread_safe.ml\", line 105, characters 17-17"))
+  Raised at Base__Result.ok_exn in file "src/result.ml" (inlined), line 135, characters 17-26
+  Called from Async_unix__Thread_safe.block_on_async_exn in file "src/thread_safe.ml", line 161, characters 35-75
+  Called from Ppx_expect_runtime__Test_block.Configured.dump_backtrace in file "runtime/test_block.ml", line 359, characters 10-25
+  |}]
 ;;

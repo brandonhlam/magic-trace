@@ -301,7 +301,6 @@ let all_file_selections t symbol =
   !locations
 ;;
 
-
 (** Extract executable code sections from the ELF, for use as image sections in a
     raw PT decoder.  Returns a list of (filename, file_offset, size, vaddr) tuples.
     Tries PT_LOAD program headers first (which give exact load mappings), then falls
@@ -312,9 +311,7 @@ let pt_code_sections t =
     Array.to_list t.programs
     |> List.filter_map ~f:(fun ph ->
       (* p_type = 1 (PT_LOAD); p_flags bit 0 = PF_X (execute); p_flags is u32 = int *)
-      if ph.p_type = 1
-         && ph.p_flags land 1 <> 0
-         && Int64.(ph.p_filesz > 0L)
+      if ph.p_type = 1 && ph.p_flags land 1 <> 0 && Int64.(ph.p_filesz > 0L)
       then
         Some
           ( t.filename
@@ -406,13 +403,11 @@ end
 let resolve_address t addr =
   let open Option.Let_syntax in
   let%bind symb =
-    Owee_elf.Symbol_table.symbols_enclosing_address
-      t.symbol
-      ~address:(Int64.of_int addr)
+    Owee_elf.Symbol_table.symbols_enclosing_address t.symbol ~address:(Int64.of_int addr)
     |> List.last
   in
   let%bind name = Owee_elf.Symbol_table.Symbol.name symb t.string in
   let start_addr = Int64.to_int_exn (Owee_elf.Symbol_table.Symbol.value symb) in
-  let size       = Int64.to_int_exn (Owee_elf.Symbol_table.Symbol.size_in_bytes symb) in
+  let size = Int64.to_int_exn (Owee_elf.Symbol_table.Symbol.size_in_bytes symb) in
   return (name, start_addr, start_addr + size)
 ;;

@@ -52,5 +52,4 @@ module File_format = struct
   type t =
     | Uncompressed
     | Gzip
-    | Zstandard
 end

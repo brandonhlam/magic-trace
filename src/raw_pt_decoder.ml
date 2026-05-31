@@ -2,10 +2,10 @@ open! Core
 
 module Code_section = struct
   type t =
-    { filename    : string
+    { filename : string
     ; file_offset : int
-    ; size        : int
-    ; vaddr       : int
+    ; size : int
+    ; vaddr : int
     }
 end
 
@@ -36,29 +36,28 @@ end
 
 module Decoded_event = struct
   type t =
-    { kind   : Event_kind.t
+    { kind : Event_kind.t
     ; src_ip : int
     ; dst_ip : int
-    ; tsc    : int
+    ; tsc : int
     }
   [@@deriving sexp_of]
 end
 
 (* The underlying C decoder state, managed by the finalizer in the C stubs. *)
 type handle
-
 type t = { handle : handle }
 
 external create_stub
-  :  string                            (* pt_filename *)
-  -> (string * int * int * int) list   (* sections: (filename, offset, size, vaddr) *)
-  -> int                               (* nom_freq *)
+  :  string (* pt_filename *)
+  -> (string * int * int * int) list (* sections: (filename, offset, size, vaddr) *)
+  -> int (* nom_freq *)
   -> handle
   = "magic_raw_pt_create"
 
 external next_stub
   :  handle
-  -> (int * int * int * int) option    (* kind, src_ip, dst_ip, tsc *)
+  -> (int * int * int * int) option (* kind, src_ip, dst_ip, tsc *)
   = "magic_raw_pt_next"
 
 let create ~pt_filename ~sections ~nom_freq =
@@ -75,8 +74,7 @@ let next t =
   match next_stub t.handle with
   | None -> None
   | Some (kind_int, src_ip, dst_ip, tsc) ->
-    Some
-      { Decoded_event.kind = Event_kind.of_int kind_int; src_ip; dst_ip; tsc }
+    Some { Decoded_event.kind = Event_kind.of_int kind_int; src_ip; dst_ip; tsc }
 ;;
 
 let destroy _t = ()

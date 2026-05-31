@@ -254,7 +254,6 @@ let write_counter
 
 let map_time t time = Mapped_time.create time ~base_time:t.base_time
 
-
 let create_expert
   ~trace_scope
   ~debug_info

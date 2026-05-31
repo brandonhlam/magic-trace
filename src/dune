@@ -4,29 +4,23 @@
  (action
   (progn
    (bash
-    "clang++ -Wall -Wextra -Werror -Wno-unused-parameter -DCAML_NAME_SPACE -I %{ocaml_where} $(llvm-config --cxxflags) -std=c++20 -O3 -ffunction-sections -c llvm_symbolizer_stubs.cpp -o llvm_symbolizer_stubs.o")
+    "LLVM_CONFIG=$(command -v llvm-config 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/llvm-config); clang++ -Wall -Wextra -Werror -Wno-unused-parameter -DCAML_NAME_SPACE -I %{ocaml_where} $($LLVM_CONFIG --cxxflags) -std=c++20 -O3 -ffunction-sections -c llvm_symbolizer_stubs.cpp -o llvm_symbolizer_stubs.o")
    (bash
-    "OS=$(uname); if [ \"$OS\" = \"Darwin\" ]; then \
-       LLVM_LIBS=$(llvm-config --link-static --libfiles Symbolize); \
-       libtool -static -o libLLVM.a llvm_symbolizer_stubs.o $LLVM_LIBS; \
-     else \
-       ld.lld llvm_symbolizer_stubs.o --gc-sections -static -r -plugin-opt=O3 --hash-style=gnu --build-id --start-lib $(llvm-config --link-static --libfiles Symbolize) --end-lib -o libLLVM.o && \
-       llvm-strip --strip-debug libLLVM.o && \
-       llvm-ar Drcs libLLVM.a libLLVM.o; \
-     fi"))))
+    "LLVM_CONFIG=$(command -v llvm-config 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/llvm-config); OS=$(uname); if [ \"$OS\" = \"Darwin\" ]; then LLVM_LIBS=$($LLVM_CONFIG --link-static --libfiles Symbolize); libtool -static -o libLLVM.a llvm_symbolizer_stubs.o $LLVM_LIBS; else ld.lld llvm_symbolizer_stubs.o --gc-sections -static -r -plugin-opt=O3 --hash-style=gnu --build-id --start-lib $($LLVM_CONFIG --link-static --libfiles Symbolize) --end-lib -o libLLVM.o && llvm-strip --strip-debug libLLVM.o && llvm-ar Drcs libLLVM.a libLLVM.o; fi"))))
 
 (library
  (name magic_trace_lib)
  (public_name magic-trace.magic_trace_lib)
  (no_dynlink)
  (flags
-  (:standard -cclib -lstdc++))
+  (:standard -cclib -lstdc++ -cclib -Wl,-rpath,/usr/local/lib))
  (foreign_archives LLVM)
  (foreign_stubs
   (language c)
   (names raw_pt_decoder_stubs)
   (flags (:standard)))
- (c_library_flags (-lipt))
+ (c_library_flags
+  (-L/opt/homebrew/lib -L/usr/local/lib -lzstd -lipt))
  (libraries
   core
   async

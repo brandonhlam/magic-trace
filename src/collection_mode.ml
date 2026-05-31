@@ -36,16 +36,6 @@ module Event = struct
     ; precision : Precision.t
     }
   [@@deriving of_sexp]
-
-  let of_string = function
-    | "branch-misses" ->
-      { when_to_sample = Period 50; name = Branch_misses; precision = Maximum_possible }
-    | "cache-misses" ->
-      { when_to_sample = Period 1; name = Cache_misses; precision = Maximum_possible }
-    | str -> t_of_sexp (Sexp.of_string str)
-  ;;
-
-  let arg_type = Command.Arg_type.create of_string
 end
 
 type t =
@@ -57,6 +47,4 @@ let extra_events = function
     extra_events
 ;;
 
-let param =
-  Command.Param.return (Intel_processor_trace { extra_events = [] })
-;;
+let param = Command.Param.return (Intel_processor_trace { extra_events = [] })

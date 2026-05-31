@@ -1,5 +1,5 @@
 (executables
  (names variable_duration)
- (libraries core core_unix ocaml_intrinsics magic_trace)
+ (libraries core core_unix magic_trace)
  (preprocess
   (pps ppx_jane)))

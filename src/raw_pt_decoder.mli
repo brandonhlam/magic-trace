@@ -3,10 +3,10 @@ open! Core
 (** A code section to load into the PT image for instruction-level decoding. *)
 module Code_section : sig
   type t =
-    { filename    : string
-    ; file_offset : int  (** Byte offset into the file *)
-    ; size        : int  (** Byte size of the section *)
-    ; vaddr       : int  (** Virtual address this section is mapped to *)
+    { filename : string
+    ; file_offset : int (** Byte offset into the file *)
+    ; size : int (** Byte size of the section *)
+    ; vaddr : int (** Virtual address this section is mapped to *)
     }
 end
 
@@ -25,10 +25,10 @@ end
 
 module Decoded_event : sig
   type t =
-    { kind   : Event_kind.t
-    ; src_ip : int  (** Sign-extended 64-bit address of the branch instruction *)
-    ; dst_ip : int  (** Sign-extended 64-bit address of the branch target *)
-    ; tsc    : int  (** Raw TSC counter at time of event, 0 if unknown *)
+    { kind : Event_kind.t
+    ; src_ip : int (** Sign-extended 64-bit address of the branch instruction *)
+    ; dst_ip : int (** Sign-extended 64-bit address of the branch target *)
+    ; tsc : int (** Raw TSC counter at time of event, 0 if unknown *)
     }
   [@@deriving sexp_of]
 end

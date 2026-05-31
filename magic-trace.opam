@@ -10,24 +10,22 @@ build: [
   ["dune" "build" "-p" name "-j" jobs]
 ]
 depends: [
-  "ocaml"        {>= "4.14"}
-  "ocamlformat"  {with-test}
-  "ocaml_intrinsics"
-  "async"
+  "ocaml"                      {>= "5.2"}
+  "ocamlformat"                {with-test}
+  "async"                      {>= "v0.17"}
+  "angstrom"
   "camlzip"
   "cohttp"
   "cohttp_static_handler"
-  "core"
-  "core_unix"
-  "expect_test_helpers_async"
-  "crunch"
-  "ppx_jane"
-  "shell"
-  "dune"         {>= "2.0.0"}
-  "owee"         {>= "0.8"}
-  "re"           {>= "1.8.0"}
-  "zstandard"
+  "core"                       {>= "v0.17"}
+  "core_unix"                  {>= "v0.17"}
+  "expect_test_helpers_async"  {>= "v0.17"}
+  "expect_test_helpers_core"   {>= "v0.17"}
+  "ppx_jane"                   {>= "v0.17"}
+  "dune"                       {>= "3.0"}
+  "owee"                       {>= "0.8"}
+  "re"                         {>= "1.8.0"}
   "vec"
 ]
-synopsis: "Collects and displays high-resolution traces of what a process is doing"
+synopsis: "Post-processes raw Intel Processor Trace data into Fuchsia Trace Format"
 description: "https://github.com/janestreet/magic-trace"
